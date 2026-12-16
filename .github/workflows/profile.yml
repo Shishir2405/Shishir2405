@@ -40,6 +40,9 @@ jobs:
         run: python today.py
 
       - name: Commit changes
+        # Runs even when the stats step fails, so the lines-of-code cache scanned so far
+        # is saved and the next run continues from it instead of rescanning everything
+        if: always()
         run: |-
           git add dark_mode.svg light_mode.svg cache/
           git config --global user.email "github-actions[bot]@users.noreply.github.com"

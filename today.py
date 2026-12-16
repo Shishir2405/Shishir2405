@@ -14,6 +14,9 @@ TOKEN = os.environ.get('ACCESS_TOKEN') or os.environ.get('GITHUB_TOKEN') or ''
 HEADERS = {'authorization': 'token ' + TOKEN}
 USER_NAME = os.environ.get('USER_NAME') or os.environ.get('GITHUB_REPOSITORY_OWNER') or 'Shishir2405'
 QUERY_COUNT = {'user_getter': 0, 'follower_getter': 0, 'graph_repos_stars': 0, 'recursive_loc': 0, 'graph_commits': 0, 'loc_query': 0}
+GRAPHQL_URL = 'https://api.github.com/graphql'
+RETRY_STATUS = {500, 502, 503, 504}
+MAX_ATTEMPTS = 6
 
 
 def daily_readme(birthday):
@@ -41,11 +44,55 @@ def format_plural(unit):
     return 's' if unit != 1 else ''
 
 
+def is_transient(request):
+    """
+    True when GitHub answered with a temporary error worth retrying:
+    a 5xx gateway error, a rate limit with Retry-After, or a 200 whose data is null
+    because the query timed out on GitHub's side.
+    """
+    if request.status_code in RETRY_STATUS:
+        return True
+    if request.status_code in (403, 429) and request.headers.get('Retry-After'):
+        return True
+    if request.status_code == 200:
+        try:
+            body = request.json()
+        except ValueError:
+            return True
+        return body.get('data') is None and bool(body.get('errors'))
+    return False
+
+
+def graphql_post(query, variables):
+    """
+    POSTs a GraphQL query, retrying with backoff on network errors and temporary GitHub errors.
+    Returns the last response; raises the network error if every attempt failed to connect.
+    """
+    delay = 5
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            request = requests.post(GRAPHQL_URL, json={'query': query, 'variables': variables}, headers=HEADERS, timeout=90)
+        except requests.exceptions.RequestException as error:
+            if attempt == MAX_ATTEMPTS:
+                raise
+            print(f'GitHub API request failed ({error.__class__.__name__}), retrying in {delay}s (attempt {attempt}/{MAX_ATTEMPTS})')
+        else:
+            if attempt == MAX_ATTEMPTS or not is_transient(request):
+                return request
+            wait = request.headers.get('Retry-After')
+            if wait and wait.isdigit():
+                delay = max(delay, int(wait))
+            reason = request.status_code if request.status_code != 200 else '200 with no data (query timed out)'
+            print(f'GitHub API returned {reason}, retrying in {delay}s (attempt {attempt}/{MAX_ATTEMPTS})')
+        time.sleep(delay)
+        delay = min(delay * 2, 60)
+
+
 def simple_request(func_name, query, variables):
     """
     Returns a request, or raises an Exception if the response does not succeed.
     """
-    request = requests.post('https://api.github.com/graphql', json={'query': query, 'variables':variables}, headers=HEADERS)
+    request = graphql_post(query, variables)
     if request.status_code == 200:
         return request
     raise Exception(func_name, ' has failed with a', request.status_code, request.text, QUERY_COUNT)
@@ -145,7 +192,11 @@ def recursive_loc(owner, repo_name, data, cache_comment, addition_total=0, delet
         }
     }'''
     variables = {'repo_name': repo_name, 'owner': owner, 'cursor': cursor}
-    request = requests.post('https://api.github.com/graphql', json={'query': query, 'variables':variables}, headers=HEADERS) # I cannot use simple_request(), because I want to save the file before raising Exception
+    try:
+        request = graphql_post(query, variables) # I cannot use simple_request(), because I want to save the file before raising Exception
+    except requests.exceptions.RequestException:
+        force_close_file(data, cache_comment) # saves what is currently in the file before this program crashes
+        raise
     if request.status_code == 200:
         if request.json()['data']['repository']['defaultBranchRef'] != None: # Only count commits if repo isn't empty
             return loc_counter_one_repo(owner, repo_name, data, cache_comment, request.json()['data']['repository']['defaultBranchRef']['target']['history'], addition_total, deletion_total, my_commits)
@@ -209,11 +260,13 @@ def loc_query(owner_affiliation, comment_size=0, force_cache=False, cursor=None,
     }'''
     variables = {'owner_affiliation': owner_affiliation, 'login': USER_NAME, 'cursor': cursor}
     request = simple_request(loc_query.__name__, query, variables)
+    # A token without access to a repository returns that edge's node as null; skip those
+    page_edges = [edge for edge in request.json()['data']['user']['repositories']['edges'] if edge and edge.get('node')]
     if request.json()['data']['user']['repositories']['pageInfo']['hasNextPage']:   # If repository data has another page
-        edges += request.json()['data']['user']['repositories']['edges']            # Add on to the LoC count
+        edges += page_edges                                                          # Add on to the LoC count
         return loc_query(owner_affiliation, comment_size, force_cache, request.json()['data']['user']['repositories']['pageInfo']['endCursor'], edges)
     else:
-        return cache_builder(edges + request.json()['data']['user']['repositories']['edges'], comment_size, force_cache)
+        return cache_builder(edges + page_edges, comment_size, force_cache)
 
 
 def cache_builder(edges, comment_size, force_cache, loc_add=0, loc_del=0):
@@ -294,7 +347,10 @@ def stars_counter(data):
     Count total stars in repositories owned by me
     """
     total_stars = 0
-    for node in data: total_stars += node['node']['stargazers']['totalCount']
+    for node in data:
+        # A token without access to a repository returns that edge's node as null; skip those
+        if node and node.get('node') and node['node'].get('stargazers'):
+            total_stars += node['node']['stargazers']['totalCount']
     return total_stars
 
 
