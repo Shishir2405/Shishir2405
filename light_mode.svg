@@ -62,7 +62,7 @@ text, tspan { white-space: pre; }
 <text x="460" y="30" class="panel">
 <tspan x="460" y="30">shishir@Shishir2405 <tspan class="cc">——————————————————————————————</tspan></tspan>
 <tspan x="460" y="50"><tspan class="cc">. </tspan><tspan class="key">OS</tspan>:<tspan class="cc"> .................. </tspan><tspan class="value">Linux, macOS, Windows</tspan></tspan>
-<tspan x="460" y="70"><tspan class="cc">. </tspan><tspan class="key">Uptime</tspan>:<tspan class="cc" id="age_data_dots"></tspan><tspan class="value" id="age_data">22 years, 7 months, 1 day</tspan></tspan>
+<tspan x="460" y="70"><tspan class="cc">. </tspan><tspan class="key">Uptime</tspan>:<tspan class="cc" id="age_data_dots"></tspan><tspan class="value" id="age_data">22 years, 7 months, 2 days</tspan></tspan>
 <tspan x="460" y="90"><tspan class="cc">. </tspan><tspan class="key">Host</tspan>:<tspan class="cc"> .............. </tspan><tspan class="value">Unjob.ai  (Full-Stack Engineer)</tspan></tspan>
 <tspan x="460" y="110"><tspan class="cc">. </tspan><tspan class="key">Role</tspan>:<tspan class="cc"> .............. </tspan><tspan class="value">Full-Stack Developer · AI Builder</tspan></tspan>
 <tspan x="460" y="130"><tspan class="cc">. </tspan><tspan class="key">IDE</tspan>:<tspan class="cc"> ................. </tspan><tspan class="value">VS Code, Cursor, Neovim</tspan></tspan>
